@@ -86,6 +86,6 @@ esac
 
 if [[ "$mode" == board || "$mode" == mechanical ]]; then
   for size in "${sizes[@]}"; do
-    /usr/bin/python3 "$root/.github/compare-parity.py" "$mode" "$size" "$artifacts/source/$size" "$artifacts/destination/$size"
+    PYTHONPATH="$root/.deps/build-tools/scripts" /usr/bin/python3 "$root/.github/compare-parity.py" "$mode" "$size" "$artifacts/source/$size" "$artifacts/destination/$size"
   done
 fi
