@@ -55,6 +55,16 @@ VID/PID **0x1209 / 0x000D**. HID mouse report as digitizer bring-up stand-in.
 | BTN_L / BTN_R | 7–8 | GP5–6 |
 | USB | 16–17 | DM/DP |
 
+### Offline mouse-mode capture
+
+Capture raw interrupt-IN payloads for VID/PID `1209:000D` and put one hexadecimal payload per line in a UTF-8 text file. The firmware calls TinyUSB with report ID zero, so each raw payload starts with the button mask followed by signed X, Y, wheel, and pan bytes. The current firmware sets only the two button bits and always sends zero in the four movement fields. Supply raw payloads without any report ID byte or capture framing added by a host tool.
+
+```sh
+python drawing-pads/decode_capture.py drawing-pads/example-capture.txt
+```
+
+The bundled capture is synthetic. It models idle, left press, both buttons, right-only, and release. The decoder surfaces all five wire fields and rejects unexpected button bits, wrong lengths, and malformed hex. The current firmware has no absolute-position or pressure report.
+
 ## Related
 
 - [#2](https://github.com/squirelworks/international-squirrel-machines/issues/2)
