@@ -1,0 +1,146 @@
+name: Drawing-pads CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LIBRARY_REF: 03ef1296e7b5082cb1ba091fed146666599f1cbb
+  BUILD_TOOLS_REF: c3c0c61636a2f96c0ee50e68ff98bfe933381b8f
+  KICAD_IMAGE: kicad/kicad@sha256:5716d82aa247abdbe512650eb4e8fce5a4031cbbef0a2c8df83208a69fef87b2
+
+jobs:
+  board:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: international-squirrel-machines/ism-kicad-library
+          ref: ${{ env.LIBRARY_REF }}
+          path: .deps/library
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: international-squirrel-machines/ism-hardware-build-tools
+          ref: ${{ env.BUILD_TOOLS_REF }}
+          path: .deps/build-tools
+          persist-credentials: false
+      - name: Stage pinned shared checkouts
+        run: |
+          # Relative symlinks so the KiCad container bind-mount at /workspace still resolves.
+          git rev-parse HEAD
+          git -C .deps/library rev-parse HEAD | tee artifacts-rev-library.txt
+          git -C .deps/build-tools rev-parse HEAD | tee artifacts-rev-build-tools.txt
+          test "$(cat artifacts-rev-library.txt)" = "$LIBRARY_REF"
+          test "$(cat artifacts-rev-build-tools.txt)" = "$BUILD_TOOLS_REF"
+          ln -sfn .deps/library common
+          ln -sfn library .deps/common
+          device_gen="$(mktemp)"
+          cp scripts/build_drawing_pads.py "$device_gen"
+          rm -rf scripts
+          ln -sfn .deps/build-tools scripts
+          cp "$device_gen" scripts/build_drawing_pads.py
+          rm -f "$device_gen"
+          test -d common/kicad
+          test -f .deps/common/kicad/ISM.kicad_sym
+          test -f scripts/ism_hw/__init__.py
+          test -f scripts/build_drawing_pads.py
+          readlink common
+          readlink scripts
+          readlink .deps/common
+      - name: Regenerate boards in pinned KiCad 8.0.9
+        run: |
+          mkdir -p artifacts
+          docker pull "$KICAD_IMAGE"
+          docker run --rm --network none --user 0:0 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" \
+            --workdir /workspace --entrypoint /bin/bash "$KICAD_IMAGE" -ec '
+              kicad-cli version | grep -E "^8\.0\.9"
+              mkdir -p "$HOME/.config/kicad/8.0"
+              cp /usr/share/kicad/template/{sym-lib-table,fp-lib-table} "$HOME/.config/kicad/8.0/"
+              /usr/bin/python3 -B .deps/build-tools/prepare_kicad_symbols.py /usr/share/kicad/symbols
+              /usr/bin/python3 -B scripts/build_drawing_pads.py
+            '
+          for size in small medium large; do
+            test -s "$size/fab/ism-drawing-pad-$size-cpl.csv"
+            test -s "$size/fab/ism-drawing-pad-$size-gerbers.zip"
+            test -s "$size/fab/BOM.csv"
+            test -s "$size/kicad/erc.rpt"
+            test -s "$size/kicad/drc.rpt"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+
+          boms = {}
+          for size in ("small", "medium", "large"):
+              for name in ("erc.rpt", "drc.rpt"):
+                  text = Path(size) / "kicad" / name
+                  errors = sum(1 for line in text.read_text().splitlines() if "; error" in line)
+                  print(size, name, "errors", errors)
+                  assert errors == 0, f"{size}/{name}"
+              bom = (Path(size) / "fab" / "BOM.csv").read_text(encoding="utf-8")
+              assert bom.strip(), f"{size} BOM empty"
+              boms[size] = bom
+          assert len(set(boms.values())) == 3, "size BOMs must differ"
+          print("drawing-pads size BOMs differ and ERC/DRC clean")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: ism-drawing-pads-board
+          path: |
+            small/fab/
+            medium/fab/
+            large/fab/
+            small/kicad/erc.rpt
+            small/kicad/drc.rpt
+            medium/kicad/erc.rpt
+            medium/kicad/drc.rpt
+            large/kicad/erc.rpt
+            large/kicad/drc.rpt
+          if-no-files-found: error
+
+  mechanical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [small, medium, large]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install OpenSCAD
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends openscad fonts-liberation
+          openscad --version
+      - name: Export shell
+        run: |
+          git rev-parse HEAD
+          bash "${{ matrix.size }}/shell/export.sh"
+          for name in case_bottom case_top stylus_holder; do
+            for ext in stl step; do
+              test -s "${{ matrix.size }}/shell/$name.$ext"
+            done
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: ism-drawing-pads-shell-${{ matrix.size }}
+          path: |
+            ${{ matrix.size }}/shell/*.stl
+            ${{ matrix.size }}/shell/*.step
+          if-no-files-found: error

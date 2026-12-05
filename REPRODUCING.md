@@ -4,8 +4,8 @@ The standalone generator lives in `scripts/build_drawing_pads.py`. It emits the 
 
 ## Boards
 
-1. Check out `international-squirrel-machines/ism-kicad-library` and `international-squirrel-machines/ism-hardware-build-tools` at the revisions this repo pins when present, or current `main`.
-2. Symlink or place the shared KiCad library so `common/kicad` resolves, and put the build-tools `scripts/` (including `ism_hw/`) on `PYTHONPATH`.
+1. Check out `international-squirrel-machines/ism-kicad-library` at `03ef1296e7b5082cb1ba091fed146666599f1cbb` and `international-squirrel-machines/ism-hardware-build-tools` at `c3c0c61636a2f96c0ee50e68ff98bfe933381b8f` (CI pins).
+2. Symlink the library so `common/kicad` resolves (CI uses relative `ln -sfn .deps/library common` and `ln -sfn library .deps/common`), and put the build-tools tree on `PYTHONPATH` as `scripts/` (including `ism_hw/`). For CAD verify, check out `international-squirrel-machines/ism-cad-verifier` as `tools/`.
 3. Run `python3 scripts/build_drawing_pads.py` with KiCad 8 / `kicad-cli` available.
 4. Confirm each size reports ERC 0 / DRC 0 and that `small/fab/BOM.csv`, `medium/fab/BOM.csv`, and `large/fab/BOM.csv` differ (active-area overlay and PCB outline notes).
 
