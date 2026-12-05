@@ -481,7 +481,15 @@ def build_pcb(pcb_w: float, pcb_h: float, active_w: float, active_h: float) -> P
     return b
 
 
-def export_fab(fab: Path, pcb: Path, size: str) -> None:
+def export_fab(
+    fab: Path,
+    pcb: Path,
+    size: str,
+    active_w: float,
+    active_h: float,
+    pcb_w: float,
+    pcb_h: float,
+) -> None:
     fab.mkdir(parents=True, exist_ok=True)
     tmp = fab / "gerbers_tmp"
     if tmp.exists():
@@ -489,6 +497,9 @@ def export_fab(fab: Path, pcb: Path, size: str) -> None:
     tmp.mkdir()
     layers = "F.Cu,In1.Cu,In2.Cu,B.Cu,F.SilkS,B.SilkS,F.Mask,B.Mask,Edge.Cuts,F.Paste,B.Paste"
     prefix = f"ism-drawing-pad-{size}"
+    size_tag = size.upper()
+    active = f"{active_w:g}×{active_h:g} mm"
+    outline = f"{pcb_w:g}×{pcb_h:g} mm"
     subprocess.run(["kicad-cli", "pcb", "export", "gerbers", "-o", str(tmp) + "/", "-l", layers, str(pcb)], check=False)
     subprocess.run(["kicad-cli", "pcb", "export", "drill", "-o", str(tmp) + "/",
                     "--format", "excellon", "--excellon-units", "mm", str(pcb)], check=False)
@@ -501,13 +512,13 @@ def export_fab(fab: Path, pcb: Path, size: str) -> None:
     rows = [
         ["Designator", "Value", "Footprint", "Quantity", "Manufacturer", "MPN", "LCSC", "Notes"],
         ["U1", "RP2040_MOD", "ISM_RP2040_Module", "1", "ISM", "ISM-RP2040-MOD", "",
-         "No LCSC — custom ISM carrier"],
+         f"No LCSC — custom ISM carrier; {size} pad controller"],
         ["U2", "USBLC6-2SC6", "SOT-666", "1", "ST", "USBLC6-2SC6", "C7519", "ESD"],
         ["U3", "XPT2046", "TSSOP-16_4.4x5mm", "1", "XPT", "XPT2046", "C19076",
          "Default SMT touch controller. Optional alt: ISM:ISM_Touch4_FPC direct-ADC mode"],
         ["J1", "USB4105", "GCT USB-C 16P", "1", "GCT", "USB4105-GF-A", "C165948", ""],
-        ["J3", "PANEL", "ISM_Touch4_FPC", "1", "ISM", "4-wire overlay FPC", "",
-         "No LCSC — resistive overlay FPC interface (film separate)"],
+        ["J3", "PANEL", "ISM_Touch4_FPC", "1", "ISM", f"ISM-PAD-{size_tag}-FPC", "",
+         f"No LCSC — {size} 4-wire overlay FPC interface; film active area {active}"],
         ["R1,R2", "5.1k", "0603", "2", "", "5.1k", "C23244", "CC"],
         ["R4,R6", "10k", "0603", "2", "", "10k", "C25804", "RUN + PENIRQ pull-ups"],
         ["R5", "1k", "0603", "1", "", "1k", "C21190", ""],
@@ -515,7 +526,9 @@ def export_fab(fab: Path, pcb: Path, size: str) -> None:
         ["D_PWR", "LED", "0603", "1", "", "LED", "C2286", ""],
         ["SW1,SW2,SW_RST", "PTS645", "PTS645", "3", "", "PTS645", "C318884", ""],
         ["H1-H4", "M2", "MountingHole", "4", "", "", "",
-         "No LCSC — mechanical NPTH"],
+         f"No LCSC — mechanical NPTH on {outline} PCB"],
+        ["FILM", f"OVERLAY_{size_tag}", "off-board", "1", "ISM", f"ISM-PAD-{size_tag}-FILM", "",
+         f"Off-board — resistive overlay film matched to {active} active area"],
     ]
     with (fab / "BOM.csv").open("w", newline="", encoding="utf-8") as f:
         csv.writer(f).writerows(rows)
@@ -526,15 +539,17 @@ def export_fab(fab: Path, pcb: Path, size: str) -> None:
 | File | Use |
 |------|-----|
 | `{prefix}-gerbers.zip` | JLCPCB/PCBWay upload |
-| `BOM.csv` | SMT BOM with LCSC where available |
+| `BOM.csv` | SMT + size-specific overlay BOM with LCSC where available |
 | `{prefix}-cpl.csv` | Centroid / pick-and-place |
+
+PCB outline **{outline}**; touch active area **{active}**.
 
 ## LCSC / fab readiness
 
 - Catalog SMT lines have LCSC numbers.
 - **Default touch IC:** `U3` = **XPT2046** (JLCPCB/LCSC **C19076**), TSSOP-16.
 - **Optional:** swap to `ISM:ISM_Touch4_FPC` for direct GPIO/ADC mode (not default fab pop).
-- **No LCSC** (intentional): `U1` ISM module, `J3` overlay FPC interface, `H1–H4` NPTH.
+- **No LCSC** (intentional): `U1` ISM module, `J3` overlay FPC interface, `H1–H4` NPTH, `FILM` overlay.
 
 Regenerate with `python3 scripts/build_drawing_pads.py`.
 """,
@@ -587,7 +602,7 @@ def build_one(size: str, active_w: float, active_h: float, pcb_w: float, pcb_h: 
     )
     pcb_path.write_text(text)
     write_tables(kicad, pro)
-    export_fab(fab, pcb_path, size)
+    export_fab(fab, pcb_path, size, active_w, active_h, pcb_w, pcb_h)
     subprocess.run(["kicad-cli", "sch", "erc", "--severity-error", "--exit-code-violations",
                     "-o", str(kicad / "erc.rpt"), str(kicad / sch_name)], check=False)
     patch_drc(kicad, pro)

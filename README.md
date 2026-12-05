@@ -64,7 +64,3 @@ python drawing-pads/decode_capture.py drawing-pads/example-capture.txt
 ```
 
 The bundled capture is synthetic. It models idle, left press, both buttons, right-only, and release. The decoder surfaces all five wire fields and rejects unexpected button bits, wrong lengths, and malformed hex. The current firmware has no absolute-position or pressure report.
-
-## Related
-
-- [#2](https://github.com/squirelworks/international-squirrel-machines/issues/2)
