@@ -25,7 +25,8 @@ from ism_hw.pcb_builder import PcbBuilder, mm
 from ism_hw.sch_builder import SchSymbol, Schematic
 from ism_hw.util import write_text
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+# cwd is the device repo root (CI stages build-tools under scripts/ via symlink).
+REPO_ROOT = Path.cwd()
 ISM_PRETTY = REPO_ROOT / "common" / "kicad" / "ISM.pretty"
 VIA_D, VIA_DRILL, TW = 0.6, 0.3, 0.25
 
