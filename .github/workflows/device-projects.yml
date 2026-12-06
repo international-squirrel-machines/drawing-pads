@@ -3,7 +3,23 @@ name: device-projects
 on:
   push:
     branches: [main]
+    paths:
+      - "small/**"
+      - "medium/**"
+      - "large/**"
+      - "scripts/build_drawing_pads.py"
+      - "scripts/discover_drawing_pads_ci.py"
+      - ".github/workflows/device-projects.yml"
+      - "!**/*.md"
   pull_request:
+    paths:
+      - "small/**"
+      - "medium/**"
+      - "large/**"
+      - "scripts/build_drawing_pads.py"
+      - "scripts/discover_drawing_pads_ci.py"
+      - ".github/workflows/device-projects.yml"
+      - "!**/*.md"
   merge_group:
     types: [checks_requested]
   workflow_dispatch:
@@ -42,16 +58,26 @@ jobs:
         run: |
           set -euo pipefail
           git -C scripts rev-parse HEAD | grep -qx "$BUILD_TOOLS_REF"
-          if [[ "${{ github.event_name }}" != "pull_request" ]]; then
-            MATRIX=$(python3 scripts/discover_projects.py --all)
-          else
+          # Split needle so this check cannot match its own workflow text.
+          ! grep -RFn "squirelworks/""international-squirrel-machines" .github/workflows
+          EVENT="${{ github.event_name }}"
+          if [[ "$EVENT" == "pull_request" ]]; then
             BASE="${{ github.event.pull_request.base.sha }}"
             HEAD="${{ github.event.pull_request.head.sha }}"
-            if [[ -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]]; then
-              MATRIX=$(python3 scripts/discover_projects.py --all)
-            else
-              MATRIX=$(python3 scripts/discover_projects.py --base "$BASE" --head "$HEAD")
-            fi
+          elif [[ "$EVENT" == "merge_group" ]]; then
+            BASE="${{ github.event.merge_group.base_sha }}"
+            HEAD="${{ github.event.merge_group.head_sha }}"
+          elif [[ "$EVENT" == "push" ]]; then
+            BASE="${{ github.event.before }}"
+            HEAD="${{ github.sha }}"
+          else
+            BASE=""
+            HEAD=""
+          fi
+          if [[ -z "$BASE" || -z "$HEAD" || "$BASE" == "0000000000000000000000000000000000000000" ]]; then
+            MATRIX=$(python3 scripts/discover_projects.py --all)
+          else
+            MATRIX=$(python3 scripts/discover_projects.py --base "$BASE" --head "$HEAD")
           fi
           {
             echo "matrix<<EOF"
@@ -107,9 +133,11 @@ jobs:
           test -f tools/cad_verify.py
           test -f scripts/ci_check_project.sh
           test -f common/kicad/ISM.kicad_sym
+          test -f .deps/common/kicad/ISM.kicad_sym
           git -C .deps/library rev-parse HEAD | grep -qx "$LIBRARY_REF"
           git -C scripts rev-parse HEAD | grep -qx "$BUILD_TOOLS_REF"
           git -C tools rev-parse HEAD | grep -qx "$CAD_VERIFIER_REF"
+          readlink .deps/common
       - name: Install tools for project
         if: matrix.project != '__none__'
         run: |

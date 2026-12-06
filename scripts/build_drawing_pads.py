@@ -616,9 +616,22 @@ def build_one(size: str, active_w: float, active_h: float, pcb_w: float, pcb_h: 
     return 0 if en == 0 and dn == 0 else 1
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument(
+        "--sizes",
+        nargs="+",
+        choices=[size for size, *_ in SIZES],
+        help="Build only these sizes (default: all)",
+    )
+    args = ap.parse_args(argv)
+    wanted = set(args.sizes) if args.sizes else {size for size, *_ in SIZES}
     rc = 0
     for size, aw, ah, pw, ph in SIZES:
+        if size not in wanted:
+            continue
         rc |= build_one(size, aw, ah, pw, ph)
     return rc
 
